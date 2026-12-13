@@ -842,10 +842,10 @@ export class StripDiceGame implements GameHost {
         // Forgiving about how people actually type it, in chat or a whisper:
         // "Yes!", "yes.", "**yes**", "!yes", "yeah", "no toys please",
         // "cancel" (or "cancle"). Punctuation and emphasis are stripped first.
-        const answer = msg.replace(/[^a-z ]/g, " ").replace(/\s+/g, " ").trim();
-        const isYes = /^(yes|y|yeah|yea|yep|yup|sure|ok|okay)( please)?$/.test(answer);
-        const isNoToys = /^(yes )?(no toys?|notoys?|without toys|skip( the)? toys)( please)?$/.test(answer);
-        const isCancel = /^(no|n|nope|cancel|cancle|pass|no thanks)$/.test(answer);
+        const answer = msg.replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
+        const isYes = /^(1|yes|y|yeah|yea|yep|yup|sure|ok|okay)( please)?$/.test(answer);
+        const isNoToys = /^(2|(yes )?(no toys?|notoys?|without toys|skip( the)? toys)( please)?)$/.test(answer);
+        const isCancel = /^(3|no|n|nope|cancel|cancle|pass|no thanks)$/.test(answer);
 
         if (isYes) {
             this.pendingYesNoJoin.delete(memberNumber);
@@ -1455,10 +1455,10 @@ export class StripDiceGame implements GameHost {
                 `Welcome back! 🎲 Your saved settings:\n` +
                 `${this.describeSettings(saved, false)}\n` +
                 `If you lose everything you'll be bound for ~${this.lockDurationMinutes} min at the end.\n` +
-                `✅ SAME — join with these\n` +
-                `✏️ CHANGE — answer the questions again\n` +
-                `❌ CANCEL — pass this time\n` +
-                `Just say it in the room, or whisper it to me.`
+                `1. ✅ SAME — join with these\n` +
+                `2. ✏️ CHANGE — answer the questions again\n` +
+                `3. ❌ CANCEL — pass this time\n` +
+                `Say the number or the word in the room, or whisper it to me.`
             );
             return;
         }
@@ -1470,10 +1470,10 @@ export class StripDiceGame implements GameHost {
     private sendJoinPrompt(memberNumber: number): void {
         this.bot.whisper(memberNumber,
             `If you lose everything you'll be bound for ~${this.lockDurationMinutes} min at the end (everyone locked gets a small vote on the time). The winner may also add toys as a prize.\n` +
-            `✅ YES — join with the full experience\n` +
-            `🧸 NO TOYS — join, but skip the toys\n` +
-            `❌ CANCEL — pass this time\n` +
-            `Just say it in the room, or whisper it to me.`
+            `1. ✅ YES — join with the full experience\n` +
+            `2. 🧸 NO TOYS — join, but skip the toys\n` +
+            `3. ❌ CANCEL — pass this time\n` +
+            `Say the number or the word in the room, or whisper it to me.`
         );
     }
 
@@ -1582,9 +1582,9 @@ export class StripDiceGame implements GameHost {
             player.awaitingOutfitChoice = true;
             this.bot.whisper(memberNumber,
                 `${saved ? "Now your outfit" : "Welcome back! 🎲"} — last game you wore: ${last.join(", ")}.\n` +
-                `👗 SAME — wearing that again${saved ? " (you'll be ready straight away)" : ""}\n` +
-                `✏️ NEW — declare a different outfit\n` +
-                `Just say it in the room, or whisper it to me.`
+                `1. 👗 SAME — wearing that again${saved ? " (you'll be ready straight away)" : ""}\n` +
+                `2. ✏️ NEW — declare a different outfit\n` +
+                `Say the number or the word in the room, or whisper it to me.`
             );
         } else {
             this.bot.whisper(memberNumber,
@@ -4683,10 +4683,10 @@ export class StripDiceGame implements GameHost {
         }
         this.bot.whisper(memberNumber,
             `What kind of game? 🎲\n` +
-            `🎲 NORMAL — roll a 1 and you lose\n` +
-            `👉 PICK-A-LOSER — roll a 1 and you pick who loses\n` +
-            `❌ CANCEL — pass this time\n` +
-            `Just say it in the room, or whisper it to me.`
+            `1. 🎲 NORMAL — roll a 1 and you lose\n` +
+            `2. 👉 PICK-A-LOSER — roll a 1 and you pick who loses\n` +
+            `3. ❌ CANCEL — pass this time\n` +
+            `Say the number or the word in the room, or whisper it to me.`
         );
     }
 
