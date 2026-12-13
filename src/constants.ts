@@ -36,6 +36,14 @@ export const STARTING_DICE_MAX = 100;
 // How long a missed player has to roll during their end-of-round second chance.
 export const SECOND_CHANCE_TIMER_MS = 30 * 1000;
 
+// Pick-a-loser games: how long the player who rolled the 1 has to choose who
+// loses before the dice choose at random.
+export const LOSER_PICK_TIMEOUT_MS = 30 * 1000;
+
+// How long the player starting a game has to answer "Normal or Pick-a-loser?"
+// before it goes ahead as a normal game.
+export const GAME_MODE_CHOICE_TIMEOUT_MS = 60 * 1000;
+
 // How long a mid-game join pause can run before the game resumes without the
 // joining player (they can still join the rotation later via !ready).
 export const JOIN_PAUSE_TIMEOUT_MS = 60 * 1000;

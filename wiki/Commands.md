@@ -28,7 +28,7 @@ Type /bot followed by a command, right in the chat box. Only I see it, so the ro
 
 | Command | What it does |
 |---|---|
-| `/bot join` | Join the game (or start one if none is running) |
+| `/bot join` | Join the game (or start one if none is running: you choose a normal game or Pick-a-loser) |
 | `/bot players [min] [max]` | Host only, before the start: set how many players the game takes (e.g. /bot players 2 6, or /bot players 4) |
 | `/bot wearing` | Go through your outfit one item at a time (yes/no) |
 | `/bot wearing [items]` | Declare your clothing all at once. Female list: shoes socks jacket top bottom bra panties. Male list: shoes socks jacket shirt pants underwear |
@@ -40,6 +40,7 @@ Type /bot followed by a command, right in the chat box. Only I see it, so the ro
 | `/bot start` | Start the game early |
 | `/bot cancel` | Cancel the countdown |
 | `/bot roll` | Roll the dice on your turn |
+| `/bot pick` · `/bot pick [number or name]` | Pick-a-loser games: after you roll a 1, choose who loses (or just say the number or name in the room) |
 | `/bot removed` | Confirm you removed a clothing item (or just close your Wardrobe) |
 | `/bot veto` · `/bot accept` | When someone picks a restraint for you: refuse it (they pick again) or take it |
 | `/bot lock10` · `/bot lock15` · `/bot lock20` | Set the end-game lock duration (admin only, default 10 min) |

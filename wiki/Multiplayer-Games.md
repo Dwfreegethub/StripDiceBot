@@ -16,6 +16,19 @@
 | **1** on the D100 | Double penalty: two items (or two restraints) at once. |
 | **69** | Bonus lock time if you lose: +10 minutes for a 69 on the D100, +5 on any smaller die. |
 
+## Pick-a-loser
+
+Whoever starts a game chooses **NORMAL** or **PICK-A-LOSER** before anything else. Everyone joining after is told which it is. Team games are always normal.
+
+In Pick-a-loser, a 1 is what you want:
+
+* **Roll a 1 and you pick who loses.** The bot lists everyone you can pick. Say the number or the name in the room, or `/bot pick 2`. You have 30 seconds, then the dice pick for you.
+* **The player you pick takes the loss:** their next item of clothing, or a restraint once they're naked. They roll first in the next round, starting at D100.
+* You can pick the same player again and again. Players who are fully bound, or away from the room, can't be picked. With only two players left, the other one is picked automatically.
+* **1 on the D100:** you still pick, and the player you pick gets the double penalty.
+* **100 on the D100:** no free pass. Instead you're **immune**: nobody can pick you the next time someone rolls a 1.
+* 69s, restraints, the lock vote and prizes all work as in a normal game. The last player who isn't fully bound still wins.
+
 ## Turns
 
 * The bot announces whose turn it is and the size of the die. Type `/bot roll` (or `!roll` in chat).

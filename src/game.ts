@@ -30,6 +30,7 @@ import {
     CONSENT_TOKEN_GROUPS, DEFAULT_BONDAGE_ITEM_LIMIT, PICK_LIST_TOP_N, NEW_ITEMS, MIN_CONSENT_AREAS,
     BODY_REQ_LABELS, PICK_LIST_FIT_DIVIDER, SLOT_NOTHING_FITS_MARKER, ITEM_UNKNOWN_LABEL,
     BONDAGE_MODE_TIMEOUT_MS, PICKER_RESPONSE_TIMEOUT_MS, VETO_TIMEOUT_MS,
+    LOSER_PICK_TIMEOUT_MS, GAME_MODE_CHOICE_TIMEOUT_MS,
     MAX_SETTING_VARIANTS_PER_ITEM, ITEM_SETTING_STRATEGY, CHANGELOG_ENTRIES_SHOWN,
     WIKI_URL, WELCOME_NEWS,
 } from "./constants";
@@ -242,6 +243,13 @@ export class StripDiceGame implements GameHost {
     // handleReady once they're ready, instead of restarting the group's Q&A.
     private pregameFlowStarted: boolean = false;
     private pendingBondagePick: PendingBondagePick | null = null;
+    // Pick-a-loser (DW, 2026-12-12): the player starting a game chooses it;
+    // a 1 then lets the roller pick who loses instead of losing themselves.
+    // Never in team games.
+    private pickALoser: boolean = false;
+    private gameModeChooser: { memberNumber: number; name: string; rawMessage: string; timer: NodeJS.Timeout } | null = null;
+    private gameModeQueue: { memberNumber: number; name: string; rawMessage: string }[] = []; // joined while the chooser was still choosing
+    private pendingLoserPick: { pickerNumber: number; candidates: number[]; double: boolean; timer: NodeJS.Timeout } | null = null;
     private pendingSlotConsent: Set<number> = new Set(); // players yet to answer the slot-consent whisper
     private bondageUsage: Record<string, Record<string, number>> = {};
     private itemSettings: ItemSettingsLibrary = {};
@@ -338,6 +346,8 @@ export class StripDiceGame implements GameHost {
     public onMemberLeave(memberNumber: number): void {
         this.roomMembers.delete(memberNumber);
         this.pendingYesNoJoin.delete(memberNumber);
+        this.gameModeQueue = this.gameModeQueue.filter(q => q.memberNumber !== memberNumber);
+        if (this.gameModeChooser?.memberNumber === memberNumber) this.cancelGameModeChoice(memberNumber, false);
         // Punishment only counts while they're here to be claimed — leaving
         // banks whatever they've served so far. A departing claimer also
         // releases whoever they were holding.
@@ -397,8 +407,14 @@ export class StripDiceGame implements GameHost {
             }
             this.bot.sendChat(`${player.name} has left the room — they have 2 rounds to return before being removed from the game.`);
 
+            // Pick-a-loser: a picker who walks out leaves the choice to the dice.
+            if (this.pendingLoserPick?.pickerNumber === memberNumber) {
+                this.resolveLoserPickAtRandom(`${player.name} left the room`);
+                return;
+            }
+
             const wasCurrentTurn = this.getCurrentPlayer()?.memberNumber === memberNumber;
-            if (wasCurrentTurn) {
+            if (wasCurrentTurn && !this.pendingLoserPick) {
                 this.clearTurnTimer();
                 this.currentDiceMax = STARTING_DICE_MAX;
                 this.advanceTurn();
@@ -473,6 +489,14 @@ export class StripDiceGame implements GameHost {
             this.state === GameState.WaitingRemove ||
             this.state === GameState.WaitingBondage ||
             this.state === GameState.Paused;
+
+        if (this.pendingLoserPick) {
+            const picker = this.players.get(this.pendingLoserPick.pickerNumber);
+            if (!picker || picker.pendingReturn) {
+                this.resolveLoserPickAtRandom(`${picker?.name ?? "The picker"} is away`);
+            }
+            return;
+        }
 
         if (currentPlayerNewlyAbsent && activeGameplay) {
             this.clearTurnTimer();
@@ -644,6 +668,8 @@ export class StripDiceGame implements GameHost {
         "!friend": { handler: (mn, name) => this.handleFriendRequest(mn, name) },
         "!unfriend": { handler: (mn) => this.handleUnfriend(mn) },
         "!veto": { handler: (mn) => this.handleVeto(mn) },
+        "!pick ": { handler: (mn, _name, _msg, message) => this.handlePickCommand(mn, message), prefix: true },
+        "!pick": { handler: (mn) => this.handlePickCommand(mn, "") },
         "!accept": { handler: (mn) => this.handleVetoAccept(mn) },
         "!continue": { handler: (mn) => this.handleContinue(mn), chatOnly: true },
         "!debugroll ": { handler: (mn, _name, _msg, message) => this.handleDebugRoll(mn, message), whisperOnly: true, prefix: true },
@@ -1025,6 +1051,9 @@ export class StripDiceGame implements GameHost {
             }
         }
 
+        // "Normal or Pick-a-loser?" from the player starting a game.
+        if (this.tryHandleGameModeChoice(memberNumber, msg)) return;
+
         // Yes/No confirmation for pending !join
         if (this.tryHandleYesNoJoin(memberNumber, name, msg)) return;
 
@@ -1076,6 +1105,9 @@ export class StripDiceGame implements GameHost {
             (this.awaitingBondageMode || this.awaitingLateBondageMode.has(memberNumber))) {
             if (this.tryHandleBondageModeAnswer(memberNumber, msg)) return;
         }
+
+        // Pick-a-loser: the player who rolled the 1 choosing who loses.
+        if (this.tryHandleLoserPick(memberNumber, message, false)) return;
 
         // Picker's slot/item choice for an in-flight player-pick selection.
         if (this.tryHandleBondagePickInput(memberNumber, message)) return;
@@ -1144,6 +1176,10 @@ export class StripDiceGame implements GameHost {
             this.bot.whisper(memberNumber, keepItSecret);
             return;
         }
+
+        // Pick-a-loser: choosing who loses is public by nature, so out loud is
+        // fine. Only a real number or name counts; other chat is left alone.
+        if (this.tryHandleLoserPick(memberNumber, message, true)) return;
 
         // Toys OK? (pre-game, and for a mid-game joiner) — out loud is fine.
         if (this.awaitingToysConsent && player?.toysConsent === null && yesNo !== null) {
@@ -1245,6 +1281,9 @@ export class StripDiceGame implements GameHost {
             return;
         }
 
+        // "Normal or Pick-a-loser?" — out loud is fine.
+        if (this.tryHandleGameModeChoice(memberNumber, msg)) return;
+
         // Yes/No confirmation for pending !join — nothing sensitive here, so
         // accept it from chat the same as a whisper.
         if (this.tryHandleYesNoJoin(memberNumber, name, msg)) return;
@@ -1335,7 +1374,7 @@ export class StripDiceGame implements GameHost {
         return passed;
     }
 
-    private handleJoin(memberNumber: number, name: string, rawMessage: string = ""): void {
+    private handleJoin(memberNumber: number, name: string, rawMessage: string = "", modeChosen: boolean = false): void {
         if (this.pendingLateJoinToysConsent.has(memberNumber)) {
             this.bot.whisper(memberNumber, "Please answer the toy consent question above first (yes/no).");
             return;
@@ -1384,6 +1423,13 @@ export class StripDiceGame implements GameHost {
 
         if (this.pendingYesNoJoin.has(memberNumber)) {
             this.bot.whisper(memberNumber, "You already have a pending join — reply Yes or No to my last message.");
+            return;
+        }
+
+        // Whoever starts a fresh game chooses Normal or Pick-a-loser first.
+        if (!modeChosen && this.state === GameState.Idle && this.players.size === 0 &&
+            this.pendingYesNoJoin.size === 0 && !this.isTeamMode) {
+            this.askGameMode(memberNumber, name, rawMessage);
             return;
         }
 
@@ -1527,7 +1573,7 @@ export class StripDiceGame implements GameHost {
                 }
             } else {
                 this.bot.sendChat(`${name} has joined the game! (${this.players.size}/${this.maxPlayers})`);
-                this.bot.whisper(memberNumber, `You're in! (${this.players.size}/${this.maxPlayers} players joined). Declare your outfit with /bot wearing or /bot naked, then type /bot ready when done.`);
+                this.bot.whisper(memberNumber, `You're in! (${this.players.size}/${this.maxPlayers} players joined).${this.pickALoser ? " It's a 👉 Pick-a-loser game: roll a 1 and you pick who loses." : ""} Declare your outfit with /bot wearing or /bot naked, then type /bot ready when done.`);
             }
         }
 
@@ -1595,6 +1641,9 @@ export class StripDiceGame implements GameHost {
         this.bot.sendChat(
             `🎲 ${hostName} has started a game! Looking for ${this.minPlayers === this.maxPlayers ? `exactly ${this.minPlayers}` : `${this.minPlayers}–${this.maxPlayers}`} players. Type /bot join to join!`
         );
+        if (this.pickALoser) {
+            this.bot.sendChat(`👉 It's a Pick-a-loser game: roll a 1 and YOU pick who loses that round.`);
+        }
         this.bot.sendChat(
             `Lock duration: type /bot lock10, /bot lock15, or /bot lock20 to set the timer. Default is ${DEFAULT_LOCK_MINUTES} minutes.`
         );
@@ -2610,6 +2659,7 @@ export class StripDiceGame implements GameHost {
         }
 
         const wasCurrentTurn = this.getCurrentPlayer()?.memberNumber === target.memberNumber;
+        const wasLoserPicker = this.pendingLoserPick?.pickerNumber === target.memberNumber;
 
         // A pick targeting them is moot; a pick they were making resolves
         // via the pick timer's random fallback.
@@ -2656,6 +2706,12 @@ export class StripDiceGame implements GameHost {
             return;
         }
 
+        if (wasLoserPicker) {
+            this.resolveLoserPickAtRandom(`${target.name} was removed`);
+            return;
+        }
+        if (this.pendingLoserPick) return; // the pick restarts the round once it's made
+
         if (wasCurrentTurn || (cancelledPickForKicked && this.state === GameState.WaitingBondage)) {
             this.currentDiceMax = STARTING_DICE_MAX;
             this.resolveCurrentTurn();
@@ -2686,6 +2742,8 @@ export class StripDiceGame implements GameHost {
             this.cancelPendingBondagePick();
             cancelledPick = true;
         }
+        // A loser pick in progress is dropped; !continue starts a fresh round.
+        this.cancelLoserPick();
 
         this.clearTurnTimer();
 
@@ -2878,6 +2936,10 @@ export class StripDiceGame implements GameHost {
     }
 
     private handlePause(memberNumber: number, name: string): void {
+        if (this.pendingLoserPick) {
+            this.bot.whisper(memberNumber, "Hang on: let the loser be picked first, then pause.");
+            return;
+        }
         if (this.state !== GameState.Rolling && this.state !== GameState.WaitingRemove) {
             this.bot.whisper(memberNumber, "The game can only be paused during an active turn.");
             return;
@@ -3022,7 +3084,8 @@ export class StripDiceGame implements GameHost {
         const outcomeLabel = options?.logSuffix ? `${outcome} (${options.logSuffix})` : outcome;
         const winnerPart = options?.winner ? ` | winner: ${options.winner}` : "";
         const teamTag = this.isTeamMode ? ` | team: ${this.teamSize}v${this.teamSize}` : "";
-        logGameEvent(`[GAME END] multiplayer${teamTag} | outcome: ${outcomeLabel}${winnerPart} | players: ${playerNames}`);
+        const modeTag = this.isPickALoserGame() ? " | pick-a-loser" : "";
+        logGameEvent(`[GAME END] multiplayer${teamTag}${modeTag} | outcome: ${outcomeLabel}${winnerPart} | players: ${playerNames}`);
 
         const entry: GameLogEntry = {
             type: "multiplayer",
@@ -3033,6 +3096,7 @@ export class StripDiceGame implements GameHost {
             outcome,
         };
         if (options?.winner) entry.winner = options.winner;
+        if (this.isPickALoserGame()) entry.pickALoser = true;
         if (this.isTeamMode) {
             entry.isTeamMode = true;
             entry.teamSize = this.teamSize;
@@ -3401,6 +3465,13 @@ export class StripDiceGame implements GameHost {
         }
         if (this.state !== GameState.Rolling) return;
 
+        // Pick-a-loser: nobody rolls while the loser is being picked.
+        if (this.pendingLoserPick) {
+            const picker = this.players.get(this.pendingLoserPick.pickerNumber);
+            this.bot.whisper(memberNumber, `Hang on: ${picker?.name ?? "someone"} is picking who loses.`);
+            return;
+        }
+
         // Late joiners must answer the bondage mode question before their
         // first roll — holds their turn instead of racing the question.
         if (this.awaitingLateBondageMode.has(memberNumber)) {
@@ -3435,6 +3506,11 @@ export class StripDiceGame implements GameHost {
 
         const isD100 = this.currentDiceMax === STARTING_DICE_MAX;
         this.emitBonusRollCommentary(roll, this.currentDiceMax);
+
+        if (this.isPickALoserGame()) {
+            this.continuePickALoserRoll(currentPlayer, roll, isD100, () => this.advanceTurn());
+            return;
+        }
 
         if (isD100 && roll === 100) {
             currentPlayer.freePass = true;
@@ -4091,7 +4167,8 @@ export class StripDiceGame implements GameHost {
         this.activeMultiplayer = true;
         const playerNames = [...this.players.values()].map(p => p.name).join(", ");
         const teamTag = this.isTeamMode ? ` | team: ${this.teamSize}v${this.teamSize}` : "";
-        logGameEvent(`[GAME START] multiplayer${teamTag} | players: ${playerNames} | lock: ${this.lockDurationMinutes}min`);
+        const modeTag = this.isPickALoserGame() ? " | pick-a-loser" : "";
+        logGameEvent(`[GAME START] multiplayer${teamTag}${modeTag} | players: ${playerNames} | lock: ${this.lockDurationMinutes}min`);
         this.saveBotState();
 
         const orderNames = this.turnOrder
@@ -4103,6 +4180,9 @@ export class StripDiceGame implements GameHost {
         this.bot.sendChat(`🎲 === STRIP DICE BEGINS === 🎲`);
         this.bot.sendChat(`Turn order: ${orderNames}`);
         this.bot.sendChat(`Lock duration: ${this.lockDurationMinutes} minutes`);
+        if (this.isPickALoserGame()) {
+            this.bot.sendChat(`👉 Pick-a-loser: roll a 1 and you pick who loses. Roll 100 on the D100 and nobody can pick you next time.`);
+        }
 
         for (const [, player] of this.players) {
             if (player.isNaked) {
@@ -4194,7 +4274,7 @@ export class StripDiceGame implements GameHost {
             // Missed second chance last round — fire penalty immediately instead of rolling.
             if (player.missedSecondChance) {
                 player.missedSecondChance = false;
-                this.handleLoss(player);
+                this.handleLoss(player, this.isPickALoserGame() ? "missed their roll" : undefined);
                 return true;
             }
 
@@ -4358,7 +4438,9 @@ export class StripDiceGame implements GameHost {
         player.pendingRemovalBaselineCount = this.characterDataCache.get(player.memberNumber)?.Appearance?.length ?? null;
     }
 
-    private handleLoss(player: Player): void {
+    // `cause` finishes "<name> ... ! Remove your X!": a Pick-a-loser victim
+    // didn't roll the 1 themselves.
+    private handleLoss(player: Player, cause: string = "rolled a 1"): void {
         this.clearTurnTimer();
         this.noteRoundLoser(player);
 
@@ -4369,7 +4451,7 @@ export class StripDiceGame implements GameHost {
             if (nextItem) {
                 this.state = GameState.WaitingRemove;
                 this.markAwaitingRemoval(player);
-                this.bot.sendChat(`😳 ${this.teamLabel(player)}${player.name} rolled a 1! Remove your ${nextItem}!`);
+                this.bot.sendChat(`😳 ${this.teamLabel(player)}${player.name} ${cause}! Remove your ${nextItem}!`);
                 this.startTurnTimer(20000);
 
                 if (player.clothingRemoved + 1 >= player.clothing.length) {
@@ -4387,12 +4469,12 @@ export class StripDiceGame implements GameHost {
     // first step is applied immediately below; the second is queued via
     // pendingPenaltySteps and picked up by applyPendingPenaltyStep() once the
     // first step resolves (after !removed, or after the first bondage item locks).
-    private handleDoublePenalty(player: Player): void {
+    private handleDoublePenalty(player: Player, cause: string = "rolled a 1"): void {
         this.clearTurnTimer();
         this.noteRoundLoser(player);
 
         if (player.isNaked) {
-            this.bot.sendChat(`💀 ${player.name} rolled a 1 — double penalty! Two bondage items will be applied!`);
+            this.bot.sendChat(`💀 ${player.name} ${cause} — double penalty! Two bondage items will be applied!`);
             player.pendingPenaltySteps = 1;
             this.applyNextBondageItem(player);
             return;
@@ -4402,14 +4484,14 @@ export class StripDiceGame implements GameHost {
         if (remaining >= 2) {
             const item1 = player.clothing[player.clothingRemoved];
             const item2 = player.clothing[player.clothingRemoved + 1];
-            this.bot.sendChat(`💀 ${player.name} rolled a 1 — double penalty! Remove your ${item1} and ${item2}!`);
+            this.bot.sendChat(`💀 ${player.name} ${cause} — double penalty! Remove your ${item1} and ${item2}!`);
             player.pendingPenaltySteps = 1;
             this.state = GameState.WaitingRemove;
             this.markAwaitingRemoval(player);
             this.startTurnTimer(20000);
         } else {
             const item1 = player.clothing[player.clothingRemoved];
-            this.bot.sendChat(`💀 ${player.name} rolled a 1 — double penalty! Remove your ${item1} — bondage starts immediately after!`);
+            this.bot.sendChat(`💀 ${player.name} ${cause} — double penalty! Remove your ${item1} — bondage starts immediately after!`);
             player.pendingPenaltySteps = 1;
             player.isNaked = true;
             this.state = GameState.WaitingRemove;
@@ -4579,6 +4661,285 @@ export class StripDiceGame implements GameHost {
             this.resolveCurrentTurn();
         }
     }
+
+    // ============================================================
+    // PICK-A-LOSER MODE
+    // ============================================================
+
+    // The mode question goes to whoever starts a fresh game, before the join
+    // prompt. Anyone else joining meanwhile waits in gameModeQueue and is
+    // brought in once the choice is made.
+    private askGameMode(memberNumber: number, name: string, rawMessage: string): void {
+        if (this.gameModeChooser && this.gameModeChooser.memberNumber !== memberNumber) {
+            if (!this.gameModeQueue.some(q => q.memberNumber === memberNumber)) {
+                this.gameModeQueue.push({ memberNumber, name, rawMessage });
+            }
+            this.bot.whisper(memberNumber, `${this.gameModeChooser.name} is choosing what kind of game to play. I'll bring you in as soon as they have.`);
+            return;
+        }
+        if (!this.gameModeChooser) {
+            const timer = setTimeout(() => this.resolveGameModeChoice(false, true), GAME_MODE_CHOICE_TIMEOUT_MS);
+            this.gameModeChooser = { memberNumber, name, rawMessage, timer };
+        }
+        this.bot.whisper(memberNumber,
+            `What kind of game? 🎲\n` +
+            `🎲 NORMAL — roll a 1 and you lose\n` +
+            `👉 PICK-A-LOSER — roll a 1 and you pick who loses\n` +
+            `❌ CANCEL — pass this time\n` +
+            `Just say it in the room, or whisper it to me.`
+        );
+    }
+
+    private tryHandleGameModeChoice(memberNumber: number, msg: string): boolean {
+        if (this.gameModeChooser?.memberNumber !== memberNumber) return false;
+        const reply = msg.replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
+        if (/^(normal|1|regular|classic|normal game)$/.test(reply)) {
+            this.resolveGameModeChoice(false, false);
+            return true;
+        }
+        if (/^(pick a loser|pickaloser|picka loser|pick the loser|pick loser|loser|pick|2)$/.test(reply)) {
+            this.resolveGameModeChoice(true, false);
+            return true;
+        }
+        if (/^(cancel|cancle|3|pass|no thanks)$/.test(reply)) {
+            this.cancelGameModeChoice(memberNumber, true);
+            return true;
+        }
+        return false;
+    }
+
+    private resolveGameModeChoice(pickALoser: boolean, timedOut: boolean): void {
+        const chooser = this.gameModeChooser;
+        if (!chooser) return;
+        clearTimeout(chooser.timer);
+        this.gameModeChooser = null;
+        const queue = this.gameModeQueue;
+        this.gameModeQueue = [];
+
+        // A team game opened while they were choosing: join that instead.
+        if (this.state !== GameState.Idle || this.players.size > 0) {
+            for (const p of [chooser, ...queue]) {
+                this.bot.whisper(p.memberNumber, "Another game opened while the mode was being chosen. Type /bot join to join it.");
+            }
+            return;
+        }
+
+        this.pickALoser = pickALoser;
+        logGameEvent(`[GameMode] ${chooser.name} (#${chooser.memberNumber}) chose ${pickALoser ? "pick-a-loser" : "normal"}${timedOut ? " (no answer)" : ""}`);
+        if (timedOut) this.bot.whisper(chooser.memberNumber, "No answer, so it's a normal game.");
+        this.handleJoin(chooser.memberNumber, chooser.name, chooser.rawMessage, true);
+        for (const q of queue) {
+            if (!this.roomMembers.has(q.memberNumber)) continue;
+            this.bot.whisper(q.memberNumber, pickALoser
+                ? `${chooser.name} chose 👉 Pick-a-loser: roll a 1 and you pick who loses.`
+                : `${chooser.name} chose a normal game.`);
+            this.handleJoin(q.memberNumber, q.name, q.rawMessage, true);
+        }
+    }
+
+    // The chooser cancelled or left. The first player waiting (if any) is
+    // asked instead; the rest wait for them.
+    private cancelGameModeChoice(memberNumber: number, saidCancel: boolean): void {
+        const chooser = this.gameModeChooser;
+        if (!chooser || chooser.memberNumber !== memberNumber) return;
+        clearTimeout(chooser.timer);
+        this.gameModeChooser = null;
+        if (saidCancel) this.bot.whisper(memberNumber, "No problem! Come back anytime.");
+        const queue = this.gameModeQueue;
+        this.gameModeQueue = [];
+        for (const q of queue) {
+            if (!this.roomMembers.has(q.memberNumber)) continue;
+            this.handleJoin(q.memberNumber, q.name, q.rawMessage);
+        }
+    }
+
+    private isPickALoserGame(): boolean {
+        return this.pickALoser && !this.isTeamMode;
+    }
+
+    // A roll in a Pick-a-loser game. 100 on the D100 gives immunity instead
+    // of a free pass, and a 1 (any die) starts the loser pick. `next` is how
+    // the caller moves the turn on (advanceTurn, or resolveCurrentTurn after
+    // a second-chance roll).
+    private continuePickALoserRoll(player: Player, roll: number, isD100: boolean, next: () => void): void {
+        if (isD100 && roll === 100) {
+            player.loserImmune = true;
+            this.bot.sendChat(`🛡️ ${player.name} rolled 100 — immune! Nobody can pick them the next time someone rolls a 1.`);
+            next();
+            return;
+        }
+        if (roll === 1) {
+            this.beginLoserPick(player, isD100);
+            return;
+        }
+        this.currentDiceMax = roll;
+        next();
+    }
+
+    // Still in the game, here, and not out: the only players a loser can be.
+    private isPickableLoser(player: Player | undefined): boolean {
+        return !!player && this.players.has(player.memberNumber) && this.turnOrder.includes(player.memberNumber) &&
+            !player.isFullyBound && !player.pendingReturn && !player.isGhost;
+    }
+
+    private beginLoserPick(picker: Player, double: boolean): void {
+        this.clearTurnTimer();
+        const eligible = this.turnOrder
+            .map(n => this.players.get(n))
+            .filter(p => p && p.memberNumber !== picker.memberNumber && this.isPickableLoser(p)) as Player[];
+        const notImmune = eligible.filter(p => !p.loserImmune);
+        const immune = eligible.filter(p => p.loserImmune);
+        // Immunity lasts for one pick, whoever makes it.
+        for (const p of this.players.values()) p.loserImmune = false;
+        const pool = notImmune.length > 0 ? notImmune : eligible;
+        const doubleNote = double ? " It was on the D100, so it's a double penalty!" : "";
+        logGameEvent(`[PickALoser] ${picker.name} (#${picker.memberNumber}) rolled a 1${double ? " on the D100" : ""} | can pick: ${pool.map(p => p.name).join(", ") || "nobody"}`);
+
+        if (pool.length === 0) {
+            this.bot.sendChat(`🎯 ${picker.name} rolled a 1, but there's nobody to pick right now. New round!`);
+            this.restartRoundAfterLoserPick(picker.memberNumber);
+            return;
+        }
+
+        if (immune.length > 0) {
+            const names = immune.map(p => p.name).join(" and ");
+            this.bot.sendChat(notImmune.length > 0
+                ? `🛡️ ${names} ${immune.length === 1 ? "is" : "are"} immune this time.`
+                : `🛡️ Everyone left is immune, so immunity doesn't count this time.`);
+        }
+
+        if (pool.length === 1) {
+            this.bot.sendChat(`🎯 ${picker.name} rolled a 1!${doubleNote} Only ${pool[0].name} can be picked.`);
+            this.applyLoserPick(pool[0], double);
+            return;
+        }
+
+        const list = pool.map((p, i) => `${i + 1}. ${p.name}`).join(", ");
+        this.bot.sendChat(
+            `🎯 ${picker.name} rolled a 1 and picks who loses!${doubleNote} ${list}. ` +
+            `${picker.name}, say a number or a name (or /bot pick 1). ${LOSER_PICK_TIMEOUT_MS / 1000} seconds, then the dice pick.`
+        );
+        this.pendingLoserPick = {
+            pickerNumber: picker.memberNumber,
+            candidates: pool.map(p => p.memberNumber),
+            double,
+            timer: setTimeout(() => {
+                const name = this.players.get(picker.memberNumber)?.name ?? picker.name;
+                this.resolveLoserPickAtRandom(`${name} didn't pick in time`);
+            }, LOSER_PICK_TIMEOUT_MS),
+        };
+    }
+
+    // The picker's answer, typed in the room (fromChat) or whispered / sent
+    // as /bot pick N. In the room only a real number or name counts, so
+    // ordinary chat is left alone; a whisper that isn't one gets the list.
+    private tryHandleLoserPick(memberNumber: number, text: string, fromChat: boolean): boolean {
+        const pending = this.pendingLoserPick;
+        if (!pending || pending.pickerNumber !== memberNumber) return false;
+        const raw = text.trim().toLowerCase();
+        const isPickCommand = /^!?pick\b/.test(raw);
+        if (raw.startsWith("!") && !isPickCommand) return false; // another command
+        const reply = raw.replace(/^!?pick\b/, "").replace(/[.!?,]+$/, "").trim();
+
+        const candidates = pending.candidates
+            .map(n => this.players.get(n))
+            .filter(p => !!p) as Player[];
+        let choice: Player | undefined;
+        if (/^\d+$/.test(reply)) {
+            choice = candidates[parseInt(reply, 10) - 1];
+        } else if (reply.length >= 2) {
+            const exact = candidates.filter(p => p.name.toLowerCase() === reply);
+            const starts = candidates.filter(p => p.name.toLowerCase().startsWith(reply));
+            const contains = candidates.filter(p => p.name.toLowerCase().includes(reply));
+            choice = exact.length === 1 ? exact[0]
+                : starts.length === 1 ? starts[0]
+                : contains.length === 1 ? contains[0]
+                : undefined;
+        }
+
+        if (!choice) {
+            if (fromChat && !isPickCommand) return false;
+            const list = candidates.map((p, i) => `${i + 1}. ${p.name}`).join(", ");
+            this.bot.whisper(memberNumber, `Pick who loses by number or name: ${list}.`);
+            return true;
+        }
+
+        if (!this.isPickableLoser(choice)) {
+            pending.candidates = pending.candidates.filter(n => n !== choice!.memberNumber);
+            if (pending.candidates.length === 0) {
+                this.resolveLoserPickAtRandom(`${choice.name} can't be picked now`);
+                return true;
+            }
+            this.bot.whisper(memberNumber, `${choice.name} can't be picked right now. Pick someone else.`);
+            return true;
+        }
+
+        clearTimeout(pending.timer);
+        this.pendingLoserPick = null;
+        const pickerName = this.players.get(memberNumber)?.name ?? "The picker";
+        logGameEvent(`[PickALoser] ${pickerName} (#${memberNumber}) picked ${choice.name} (#${choice.memberNumber})`);
+        this.bot.sendChat(`👉 ${pickerName} picks ${choice.name}!`);
+        this.applyLoserPick(choice, pending.double);
+        return true;
+    }
+
+    // /bot pick with no pick to make (a pending pick is caught earlier, in
+    // handleWhisper / handleChat).
+    private handlePickCommand(memberNumber: number, _message: string): void {
+        if (this.pendingLoserPick) {
+            const picker = this.players.get(this.pendingLoserPick.pickerNumber);
+            this.bot.whisper(memberNumber, `It's ${picker?.name ?? "someone else"}'s pick this time.`);
+            return;
+        }
+        this.bot.whisper(memberNumber, "There's no loser to pick right now. In a Pick-a-loser game, whoever rolls a 1 picks who loses.");
+    }
+
+    private resolveLoserPickAtRandom(reason: string): void {
+        const pending = this.pendingLoserPick;
+        if (!pending) return;
+        clearTimeout(pending.timer);
+        this.pendingLoserPick = null;
+        const pool = pending.candidates
+            .map(n => this.players.get(n))
+            .filter(p => this.isPickableLoser(p)) as Player[];
+        if (pool.length === 0) {
+            this.bot.sendChat(`🎯 ${reason}, and there's nobody left to pick. New round!`);
+            this.restartRoundAfterLoserPick(pending.pickerNumber);
+            return;
+        }
+        const victim = pool[Math.floor(Math.random() * pool.length)];
+        logGameEvent(`[PickALoser] ${reason} | dice picked ${victim.name} (#${victim.memberNumber})`);
+        this.bot.sendChat(`⏰ ${reason}, so the dice pick ${victim.name}!`);
+        this.applyLoserPick(victim, pending.double);
+    }
+
+    // The victim takes the loss exactly as if they'd rolled the 1, and so
+    // rolls first next round (handleRemoved / continueAfterBondageApply
+    // start the round from the current player).
+    private applyLoserPick(victim: Player, double: boolean): void {
+        this.clearTurnTimer();
+        const idx = this.turnOrder.indexOf(victim.memberNumber);
+        if (idx !== -1) this.currentTurnIndex = idx;
+        this.currentDiceMax = STARTING_DICE_MAX;
+        if (double) this.handleDoublePenalty(victim, "is the loser");
+        else this.handleLoss(victim, "is the loser");
+    }
+
+    // Nobody could be picked: the roller starts a fresh round.
+    private restartRoundAfterLoserPick(pickerNumber: number): void {
+        const idx = this.turnOrder.indexOf(pickerNumber);
+        if (idx !== -1) this.currentTurnIndex = idx;
+        else if (this.currentTurnIndex >= this.turnOrder.length) this.currentTurnIndex = 0;
+        this.currentDiceMax = STARTING_DICE_MAX;
+        this.resolveCurrentTurn();
+    }
+
+    private cancelLoserPick(): void {
+        if (!this.pendingLoserPick) return;
+        clearTimeout(this.pendingLoserPick.timer);
+        this.pendingLoserPick = null;
+    }
+
 
     // ============================================================
     // PLAYER-PICK BONDAGE MODE
@@ -6606,6 +6967,8 @@ export class StripDiceGame implements GameHost {
         this.pendingJoinPauses = [];
         this.pendingYesNoJoin.clear();
         this.cancelPendingBondagePick();
+        this.cancelLoserPick();
+        this.pickALoser = false;
         this.lastRoundLoser = null;
         this.lossSeqCounter = 0;
         this.pickerHistory = [];
@@ -6924,6 +7287,11 @@ export class StripDiceGame implements GameHost {
 
         const isD100 = this.currentDiceMax === STARTING_DICE_MAX;
         this.emitBonusRollCommentary(roll, this.currentDiceMax);
+
+        if (this.isPickALoserGame()) {
+            this.continuePickALoserRoll(player, roll, isD100, () => this.resolveCurrentTurn());
+            return;
+        }
 
         if (isD100 && roll === 100) {
             player.freePass = true;

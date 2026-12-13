@@ -102,6 +102,7 @@ export interface Player {
     leaveRoundsRemaining: number; // Rounds left to return before removal, while pendingReturn
     leaveTime: number | null;   // Date.now() when they left; gates removal behind a 90s minimum (MIN_RETURN_WINDOW_MS), reset on rejoin
     freePass: boolean;          // Rolled 100 on the D100 - skips their next roll automatically
+    loserImmune?: boolean;      // Pick-a-loser: rolled 100 on the D100 - can't be picked as the loser at the next pick
     pendingPenaltySteps: number; // Extra penalty steps still owed from a double-penalty (rolled 1 on the D100)
     removalWarned: boolean;      // First 15s expired without response — second 10s window now active
     pendingRemovalKick: boolean; // Both windows missed — next turn gives 15s before removal from game
@@ -261,6 +262,7 @@ export interface GameLogEntry {
     penaltyMin?: number;
     isTeamMode?: boolean;
     teamSize?: 2 | 3;
+    pickALoser?: boolean;
 }
 
 export interface SoloRecordEntry {

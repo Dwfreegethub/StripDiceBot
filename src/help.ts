@@ -66,7 +66,7 @@ export const HELP_MENU: HelpSection = {
 export const HELP_PLAYER: HelpSection = {
     title: "Strip Dice Commands",
     entries: [
-        { usage: "join", text: "Join the game (or start one if none is running)" },
+        { usage: "join", text: "Join the game (or start one if none is running: you choose a normal game or Pick-a-loser)" },
         { usage: "players [min] [max]", text: "Host only, before the start: set how many players the game takes (e.g. /bot players 2 6, or /bot players 4)" },
         { usage: "wearing", text: "Go through your outfit one item at a time (yes/no)" },
         { usage: "wearing [items]", text: "Declare your clothing all at once. Female list: shoes socks jacket top bottom bra panties. Male list: shoes socks jacket shirt pants underwear" },
@@ -78,6 +78,7 @@ export const HELP_PLAYER: HelpSection = {
         { usage: "start", text: "Start the game early" },
         { usage: "cancel", text: "Cancel the countdown" },
         { usage: "roll", text: "Roll the dice on your turn" },
+        { usage: "pick / pick [number or name]", text: "Pick-a-loser games: after you roll a 1, choose who loses (or just say the number or name in the room)" },
         { usage: "removed", text: "Confirm you removed a clothing item (or just close your Wardrobe)" },
         { usage: "veto / accept", text: "When someone picks a restraint for you: refuse it (they pick again) or take it" },
         { usage: "lock10 / lock15 / lock20", text: `Set the end-game lock duration (admin only, default ${DEFAULT_LOCK_MINUTES} min)` },
