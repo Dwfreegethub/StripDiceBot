@@ -20,9 +20,15 @@ export const WIKI_URL = "https://github.com/Dwfreegethub/StripDiceBot/wiki";
 // been hypnotized" line ran from August to November). Set to [] when there is
 // nothing to say.
 export const WELCOME_NEWS: string[] = [
-    `🌀 Big news: Missy wandered off into hypnosis, went very deep, and came back up a certified master of it 😵‍💫 — she's wide awake and making Strip Dice updates again!`,
-    `✨ The help is all new: just type /bot help (only I see it, and the old ! commands still work). Every rule, explained: ${WIKI_URL}`,
+    `👉 NEW: Pick-a-loser! Start a game with /bot join and choose it: roll a 1 and YOU pick who loses. They strip, and they roll first next round. Roll 100 on the D100 and nobody can pick you next time.`,
+    `🔢 Menus are numbered now: answer with the number or the word.`,
+    `✨ Every rule, explained: ${WIKI_URL} (or just type /bot help).`,
 ];
+
+// The line under the room's name in Bondage Club's room list. Sent when the
+// room is created and on every restart (makeRoomPublic). BC allows 300
+// characters, but the list shows only about the first 90.
+export const ROOM_DESCRIPTION = "Strip Dice 🎲 NEW: Pick-a-loser! Roll a 1 and YOU pick who loses. Type /bot join to play!";
 
 // ============================================================
 // TEST MODE - set to false for production
