@@ -14,7 +14,7 @@ Type **`/bot`** and a command straight into the chat box:
 
 **The old way still works.** Every command can also be whispered to the bot with a `!` in front (`!roll`), or typed in room chat, where everyone sees it. Use whichever you like.
 
-When the bot asks you something (*"Do you have shoes on? (yes/no)"*), answer by whisper or with `/bot yes`.
+When the bot asks you something (*"Do you have shoes on? (yes/no)"*), answer by whisper or with `/bot yes`. When it gives you a numbered menu, answer with the number or the word (`2` or `no toys`).
 
 ## Your first game
 
