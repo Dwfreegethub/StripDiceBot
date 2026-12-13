@@ -29,6 +29,7 @@ You don't need to install anything. Walk into the room and type **`/bot help`**.
 
 ## What's New
 
+* **[Pick-a-loser](Multiplayer-Games#pick-a-loser).** A new kind of game: roll a 1 and you pick who loses. Whoever starts the game chooses.
 * **`/bot` commands.** Type `/bot roll` instead of `!roll`: only the bot sees it, so the room isn't flooded with commands. The old `!` commands all still work.
 * **A version number.** The bot's "online" line and `/bot about` show which version is running.
 
