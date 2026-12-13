@@ -1,6 +1,7 @@
 import { io, Socket } from "socket.io-client";
 import { log, logError, logEvent } from "./logger";
 import { secrets } from "./secrets";
+import { ROOM_DESCRIPTION } from "./constants";
 
 const BC_SERVER = "https://bondage-club-server.herokuapp.com/";
 const HEARTBEAT_TIMEOUT = 3 * 60 * 1000; // 3 minutes without ServerInfo = assume void
@@ -150,7 +151,7 @@ export class BCConnection {
     private roomConfig(): Record<string, unknown> {
         return {
             Name: secrets.roomName,
-            Description: "A Strip Dice game room - type /bot join to play!",
+            Description: ROOM_DESCRIPTION,
             Background: "NightClub",
             Space: "X",
             Game: "",
