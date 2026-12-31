@@ -1,5 +1,5 @@
 import { BCConnection } from "./connection";
-import { log, centralTimestamp, logGameEvent } from "./logger";
+import { log, logError, centralTimestamp, logGameEvent } from "./logger";
 import * as fs from "fs";
 import * as path from "path";
 import { pickRandomMessage, formatStreakMessage, SIXTY_NINE_MESSAGES, TEAM_69_MESSAGES, TEAM_69_CAP_MESSAGES } from "./messages";
@@ -43,7 +43,7 @@ import {
 import { GameHost } from "./host";
 import { BotStorage } from "./storage";
 import { SoloGameManager } from "./soloGame";
-import { FeedbackManager } from "./feedback";
+import { Feedback } from "./feedback";
 import { MatchmakingManager } from "./matchmaking";
 import { TournamentManager } from "./tournament";
 
@@ -260,7 +260,9 @@ export class StripDiceGame implements GameHost {
     // ============================================================
     public readonly storage: BotStorage = new BotStorage();
     public readonly solo: SoloGameManager;
-    public readonly feedback: FeedbackManager;
+    public readonly feedback: Feedback;
+    // Everyone in feedback.log, from before feedback_status.json too.
+    private readonly inFeedbackLog: Set<number>;
     public readonly matchmaking: MatchmakingManager;
     public readonly tournament: TournamentManager;
 
@@ -281,7 +283,20 @@ export class StripDiceGame implements GameHost {
     constructor(bot: BCConnection) {
         this.bot = bot;
         this.solo = new SoloGameManager(this);
-        this.feedback = new FeedbackManager(this);
+        this.inFeedbackLog = this.storage.loadFeedbackMemberNumbers();
+        this.feedback = new Feedback({
+            folder: this.storage.baseDir, prefix: "/bot ", place: "game", admins: secrets.adminMemberNumbers,
+            nudge: "💬 Enjoyed that? Type /bot feedback with any thoughts, ideas, or bugs — we read every one.",
+            log, logError, timestamp: centralTimestamp,
+            whisper: (mn, text) => this.sendLongWhisper(mn, text),
+            tellAway: (mn, text) => { this.bot.addFriend(mn); this.bot.beep(mn, text); },
+            isInRoom: mn => this.isInRoom(mn),
+            present: () => this.getRoomMembers(),
+            nameFor: mn => this.getPlayerName(mn),
+            personNamed: word => this.matchRoomMemberByName(word.replace(/^@/, ""))?.memberNumber ?? null,
+            saved: mn => this.markFeedbackGiven(mn),
+        });
+        this.feedback.load();
         this.matchmaking = new MatchmakingManager(this);
         this.tournament = new TournamentManager(this);
         this.bondageUsage = this.storage.loadBondageUsage();
@@ -340,7 +355,7 @@ export class StripDiceGame implements GameHost {
         // changelog nudge — see sendWelcomeWhisper. Feedback status stays
         // separate: it's personal, and rare enough not to be noise.
         this.sendWelcomeWhisper(memberNumber, name, isNewPlayer);
-        this.feedback.notifyStatus(memberNumber, name);
+        this.feedback.arrived(memberNumber);
     }
 
     public onMemberLeave(memberNumber: number): void {
@@ -355,6 +370,7 @@ export class StripDiceGame implements GameHost {
         this.tournament.onAnyoneLeftRoom(memberNumber);
         // Walking out moments after calling !looking wastes everyone's beep.
         this.matchmaking.onLeaveRoom(memberNumber);
+        this.feedback.left(memberNumber);
         this.solo.cleanupOnLeave(memberNumber);
 
         // If the team game host leaves during setup (before joining a team), auto-cancel.
@@ -451,6 +467,7 @@ export class StripDiceGame implements GameHost {
             this.reconnectPending = false;
             this.reconcileAfterReconnect();
         }
+        this.feedback.everyoneOnce();
     }
 
     // Called once the underlying connection has reconnected. Defers the
@@ -625,12 +642,12 @@ export class StripDiceGame implements GameHost {
         "!lock20": { handler: (mn, name, msg) => this.handleLockPreset(mn, name, msg) },
         "!midgamejoin ": { handler: (mn, _name, _msg, message) => this.handleMidGameJoinToggle(mn, message), whisperOnly: true, prefix: true },
         "!testoutfit ": { handler: (mn, _name, _msg, message) => this.handleTestOutfit(mn, message), whisperOnly: true, prefix: true },
-        "!setstatus ": { handler: (mn, _name, _msg, message) => this.feedback.handleSetStatus(mn, message), whisperOnly: true, prefix: true },
+        "!setstatus ": { handler: (mn, _name, _msg, message) => this.feedback.setStatus(mn, message.trim().slice("!setstatus ".length)), whisperOnly: true, prefix: true },
         "!free ": { handler: (mn, _name, _msg, message) => this.handleFree(mn, message), whisperOnly: true, prefix: true },
         "!kick ": { handler: (mn, _name, _msg, message) => this.handleKick(mn, message), whisperOnly: true, prefix: true },
-        "!feedback remove ": { handler: (mn, _name, _msg, message) => this.feedback.handleRemove(mn, message), whisperOnly: true, prefix: true },
-        "!feedback list": { handler: (mn) => this.feedback.handleList(mn), whisperOnly: true },
-        "!feedback": { handler: (mn) => this.feedback.handlePrompt(mn), whisperOnly: true },
+        "!feedback remove ": { handler: (mn, _name, _msg, message) => this.feedback.command(mn, message.trim().slice("!feedback ".length)), whisperOnly: true, prefix: true },
+        "!feedback list": { handler: (mn) => this.feedback.list(mn), whisperOnly: true },
+        "!feedback": { handler: (mn) => this.feedback.prompt(mn), whisperOnly: true },
         "!outfit ": { handler: (mn, name, _msg, message) => this.handleOutfitSubmission(mn, name, message), prefix: true },
         "!outfits": { handler: (mn) => this.handleOutfitsList(mn), whisperOnly: true },
         "!claim ": { handler: (mn, _name, _msg, message) => this.handleClaim(mn, message), whisperOnly: true, prefix: true },
@@ -662,7 +679,7 @@ export class StripDiceGame implements GameHost {
         "!scores": { handler: (mn) => this.solo.handleScores(mn) },
         "!leaderboard": { handler: (mn) => this.handleLeaderboard(mn) },
         "!lb": { handler: (mn) => this.handleLeaderboard(mn) },
-        "!feedback ": { handler: (mn, name, _msg, message) => this.feedback.handleFeedback(mn, name, message), whisperOnly: true, prefix: true },
+        "!feedback ": { handler: (mn, _name, _msg, message) => this.feedback.command(mn, message.trim().slice("!feedback ".length)), whisperOnly: true, prefix: true },
         "!removed": { handler: (mn, name) => this.handleRemoved(mn, name) },
         "!changelog": { handler: (mn) => this.handleChangelog(mn) },
         "!friend": { handler: (mn, name) => this.handleFriendRequest(mn, name) },
@@ -742,7 +759,8 @@ export class StripDiceGame implements GameHost {
             return;
         }
         const lower = text.toLowerCase();
-        const isAnswer = ["yes", "y", "no", "n"].includes(lower) || this.expectsFreeText(memberNumber);
+        // The safeword is never an answer, whatever is being asked.
+        const isAnswer = lower !== "safeword" && (["yes", "y", "no", "n"].includes(lower) || this.expectsFreeText(memberNumber, lower));
         const message = !lower.startsWith("!") && !isAnswer && this.isCommand("!" + lower) ? "!" + text : text;
         log(`/bot from ${name} (#${memberNumber}): ${text}${message !== text ? ` -> ${message}` : ""}`);
         this.handleWhisper(memberNumber, name, message, "bot");
@@ -750,8 +768,9 @@ export class StripDiceGame implements GameHost {
 
     // True while this player's next whisper is free text a prompt is waiting
     // for, which "/bot" must pass through untouched.
-    private expectsFreeText(memberNumber: number): boolean {
-        return this.feedback.hasPendingRequest(memberNumber)
+    private expectsFreeText(memberNumber: number, text: string): boolean {
+        // One word that's a command, like "/bot roll", isn't somebody's feedback.
+        return (this.feedback.isWaiting(memberNumber) && /\s/.test(text))
             || this.tournament.isSettingUp(memberNumber)
             || this.solo.isAwaitingPrizeDescription(memberNumber)
             || this.pendingSlotConsent.has(memberNumber)
@@ -921,15 +940,8 @@ export class StripDiceGame implements GameHost {
         // Bare "!feedback" prompts the player to whisper their feedback next.
         // Their following whisper is collected as feedback unless it's itself
         // a command (starts with "!"), in which case it's processed normally.
-        if (this.feedback.consumePendingRequest(memberNumber)) {
-            if (!msg.startsWith("!")) {
-                this.feedback.handleFeedback(memberNumber, name, "!feedback " + message);
-                return;
-            }
-        }
-
-        // Yes/No confirmation for a pending admin proxy-feedback submission.
-        if (this.feedback.tryHandleProxyYesNo(memberNumber, msg)) return;
+        // The same for the yes/no of an admin writing it down for someone else.
+        if (this.feedback.takes(memberNumber, message)) return;
 
         // Admin partway through the !tournament setup interview — their plain
         // whispers are answers ("1 hour", "yes"), so they must be intercepted
@@ -1127,6 +1139,9 @@ export class StripDiceGame implements GameHost {
         if (this.tryHandleSaveOffer(memberNumber, name, msg, !msg.startsWith("!"))) return;
 
         const handled = this.dispatchCommand(memberNumber, name, message, msg, source);
+
+        // Nothing else it could be: their answer to a reply we whispered them, perhaps.
+        if (!handled && source === "whisper" && this.feedback.answers(memberNumber, message)) return;
 
         // A plain whisper that matches nothing stays unanswered (players chat
         // with the bot), but "/bot" is always addressed to it, so say so.
@@ -1330,7 +1345,7 @@ export class StripDiceGame implements GameHost {
 
         // !feedback is whisper-only — nudge instead of silently dropping it.
         if (msg === "!feedback" || msg.startsWith("!feedback ")) {
-            this.bot.whisper(memberNumber, "Feedback is private — type `/bot feedback your message` so it stays between us.");
+            this.feedback.outLoud(memberNumber);
             return;
         }
 
@@ -2298,17 +2313,6 @@ export class StripDiceGame implements GameHost {
         return true;
     }
 
-    // GameHost: whisper every admin who's currently in the room. Only reaches
-    // admins who are present — there's no queue for absent ones, since the
-    // point is a live heads-up, and anything missed is still in !feedback list.
-    public notifyAdminsInRoom(text: string, except?: number): void {
-        for (const admin of secrets.adminMemberNumbers) {
-            if (admin === except) continue;
-            if (!this.roomMembers.has(admin)) continue;
-            this.bot.whisper(admin, text);
-        }
-    }
-
     private handleDebugRoll(memberNumber: number, message: string): void {
         if (!this.requireAdmin(memberNumber)) return;
         const gameActive = this.state !== GameState.Idle || this.solo.activeCount() > 0;
@@ -3117,7 +3121,7 @@ export class StripDiceGame implements GameHost {
             // A finished game is the best moment to ask what someone thought.
             // Random per player, so nobody gets nudged every single round.
             for (const player of this.players.values()) {
-                this.feedback.maybeSuggestFeedback(player.memberNumber);
+                this.feedback.suggest(player.memberNumber);
             }
             this.rememberSettingsAfterGame();
         } else {
@@ -3297,7 +3301,7 @@ export class StripDiceGame implements GameHost {
         this.playerRecords = this.storage.loadPlayerRecords();
 
         for (const record of Object.values(this.playerRecords)) {
-            if (this.feedback.hasGivenFeedback(record.memberNumber)) record.feedbackGiven = true;
+            if (this.hasGivenFeedback(record.memberNumber)) record.feedbackGiven = true;
         }
 
         // Backfill gamesLost for records saved before the field existed.
@@ -3310,8 +3314,12 @@ export class StripDiceGame implements GameHost {
         this.storage.savePlayerRecords(this.playerRecords);
     }
 
-    // Sets the feedbackGiven flag on a player's persistent record (GameHost).
-    public markFeedbackGiven(memberNumber: number): void {
+    private hasGivenFeedback(memberNumber: number): boolean {
+        return this.inFeedbackLog.has(memberNumber) || this.feedback.hasGiven(memberNumber);
+    }
+
+    // Sets the feedbackGiven flag on a player's persistent record.
+    private markFeedbackGiven(memberNumber: number): void {
         const record = this.playerRecords[String(memberNumber)];
         if (record && !record.feedbackGiven) {
             record.feedbackGiven = true;
@@ -3375,7 +3383,7 @@ export class StripDiceGame implements GameHost {
                 gamesPlayed: 0,
                 gamesWon: 0,
                 gamesLost: 0,
-                feedbackGiven: this.feedback.hasGivenFeedback(memberNumber),
+                feedbackGiven: this.hasGivenFeedback(memberNumber),
             };
         }
         this.savePlayerRecords();
