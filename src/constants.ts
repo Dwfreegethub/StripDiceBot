@@ -2,7 +2,6 @@
 // GAME CONSTANTS - every tuning knob in one place. Values only;
 // no I/O and no game logic. Depends only on types.ts.
 // ============================================================
-import { FeedbackItemStatus } from "./types";
 
 export const GAME_LOG_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 
@@ -70,10 +69,6 @@ export const SAVE_SETTINGS_ASK_DELAY_MS = 3 * 60 * 1000;
 
 // How long that "save your answers?" question stays answerable.
 export const SAVE_SETTINGS_OFFER_TTL_MS = 30 * 60 * 1000;
-
-// How long an admin has to confirm a proxied !feedback (submitted on behalf
-// of another room member) before it's auto-cancelled.
-export const ADMIN_FEEDBACK_PROXY_TIMEOUT_MS = 60 * 1000;
 
 // ============================================================
 // SOLO GAME MODE
@@ -329,60 +324,6 @@ export const MAX_SETTING_VARIANTS_PER_ITEM = 10; // keep the most popular N conf
 // "weighted" = random, biased by popularity.
 export const ITEM_SETTING_STRATEGY: "popular" | "random" | "weighted" = "popular";
 
-// ============================================================
-// FEEDBACK STATUS LABELS
-// ============================================================
-export const FEEDBACK_STATUS_LABELS: Record<FeedbackItemStatus, string> = {
-    pending: "⏳ Pending review",
-    reviewing: "🔍 Reviewing",
-    testing: "🧪 Testing",
-    researching: "🔬 Researching — we're looking into this!",
-    implemented: "✅ Implemented",
-    declined: "❌ Declined",
-    partly_implemented: "🔧 Partly implemented",
-    // For compliments: "implemented" would read oddly next to "great game!".
-    thanks: "💕 Thank you — that made our day!",
-    // A bug we couldn't reproduce: neither fixed nor turned down.
-    closed: "📁 Closed — we couldn't make it happen again. If it does, tell us with /bot feedback!",
-};
-
-// Statuses that count as "resolved" - shown to the submitter only once.
-export const RESOLVED_FEEDBACK_STATUSES: ReadonlySet<FeedbackItemStatus> = new Set([
-    "implemented",
-    "declined",
-    "partly_implemented",
-    "thanks",
-    "closed",
-]);
-
-// Statuses that are still "in progress" - covered by the single bundled
-// "we're reviewing it" ack rather than a per-item whisper.
-export const REVIEWING_FEEDBACK_STATUSES: ReadonlySet<FeedbackItemStatus> = new Set([
-    "pending",
-    "reviewing",
-    "researching",
-    "testing",
-]);
-
-// Every status !setstatus accepts. Must stay in step with FeedbackItemStatus:
-// omitting one means an admin can't set it at all without hand-editing
-// feedback_status.json (which is exactly how "declined" went missing).
-export const FEEDBACK_VALID_STATUSES: FeedbackItemStatus[] = [
-    "pending",
-    "reviewing",
-    "testing",
-    "researching",
-    "implemented",
-    "partly_implemented",
-    "declined",
-    "thanks",
-    "closed",
-];
-
-// Chance (0-1) that finishing an activity earns a one-line !feedback nudge.
-// Random so regulars aren't prompted after every game — SlaveParking uses the
-// same 1-in-5 rate across its own exit points.
-export const FEEDBACK_NUDGE_CHANCE = 0.20;
 
 // ============================================================
 // MATCHMAKING POOL - the opt-in list of players who agree to be

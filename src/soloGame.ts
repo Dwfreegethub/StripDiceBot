@@ -241,7 +241,7 @@ export class SoloGameManager {
         this.pendingSoloPrizeDescription.delete(memberNumber);
 
         const feedbackText = `[Solo Prize Vision] ${text}`;
-        this.host.feedback.submitDirect(memberNumber, name, feedbackText);
+        this.host.feedback.submit(memberNumber, feedbackText, "Got it — saved your idea! 💬 We really appreciate it.");
         log(`[SOLO PRIZE VISION] ${name} (#${memberNumber}): ${text}`);
     }
 
@@ -527,7 +527,7 @@ export class SoloGameManager {
         const players = [`${solo.name}(#${memberNumber})`];
 
         this.host.bot.whisper(memberNumber, `🎉 You're naked! Final score: ${score} roll${score === 1 ? "" : "s"}.`);
-        this.host.feedback.maybeSuggestFeedback(memberNumber);
+        this.host.feedback.suggest(memberNumber);
         // The "would you want to be left as a prize?" question is off until the
         // solo prize exists: its "It's coming" reply had been promising it since
         // July (feedback review, 2026-11-15). Re-enable with the feature.
