@@ -197,7 +197,7 @@ export class Feedback {
 
     /** They said it out loud. */
     public outLoud(member: number): void {
-        this.host.whisper(member, `Feedback is private. Type ${this.host.prefix}feedback and your message, so it stays between us.`);
+        this.host.whisper(member, `Feedback is private. ${this.host.prefix === "!" ? "Whisper me" : "Type"} ${this.host.prefix}feedback and your message, so it stays between us.`);
     }
 
     /** Now and then, when somebody is done with something. */
