@@ -12,6 +12,7 @@ panel in `D:\Games\BC-Bot\panel`.
 | `src/connection.ts` | `BCConnection` — socket.io connection, room/emit primitives |
 | `src/game.ts` | `StripDiceGame` — multiplayer/team game engine, command table, turn flow, bondage, end-game locks |
 | `src/soloGame.ts` | `SoloGameManager` — solo race/survive games, records, `!scores` |
+| `src/echo.ts` | Echo, the clothes add-on: the answer that lets the bot take its items off, and its extra slots. Shared like `feedback.ts` |
 | `src/feedback.ts` | `Feedback` — `!feedback`, statuses, `replies.json` (replies read while the bot runs). **The same file in every bot**: change `BC-Bot/shared/feedback.ts` and run `node sync.js copy` there, never this copy |
 | `src/matchmaking.ts` | `MatchmakingManager` — `!bd register` pool, `!looking` beeps, strike system, reply relay |
 | `src/tournament.ts` | `TournamentManager` — setup interview, registration, rounds, punishment/serving, `!claim` |
