@@ -2,6 +2,7 @@ import { BCConnection } from "./connection";
 import { StripDiceGame } from "./game";
 import { log, logError } from "./logger";
 import { decodeMessage } from "./decodeMessage";
+import { withoutPetVoice } from "./petVoice";
 import { ECHO_MESSAGE, hasEchoClothes } from "./echo";
 import { readPendingUpdate, getSeenVersion, markVersionSeen, PendingUpdate } from "./pendingUpdate";
 import { BOT_VERSION } from "./version";
@@ -74,11 +75,11 @@ async function main() {
             const msg = stripOOC(data.Content).trim().toLowerCase();
 
             // Pass to game handler
-            game.handleWhisper(memberNumber, name, stripOOC(decodeMessage(data)));
+            game.handleWhisper(memberNumber, name, withoutPetVoice(stripOOC(decodeMessage(data))));
         }
 
         if (data.Type === "Chat") {
-            game.handleChat(memberNumber, name, stripOOC(decodeMessage(data)));
+            game.handleChat(memberNumber, name, withoutPetVoice(stripOOC(decodeMessage(data))));
         }
 
         // "/bot <command>": BC's client sends it to us as a Hidden message
