@@ -7002,6 +7002,7 @@ export class StripDiceGame implements GameHost {
     // Removes whatever is in a slot, unlocking it first if needed, then
     // re-checks the cached item state and retries until the slot is clear.
     private removeSlotVerified(memberNumber: number, group: string, attempt: number = 1): void {
+        if (attempt > 1) this.bot.tellEcho(memberNumber);   // in case it came back because their Echo never heard it
         const current = this.itemStateCache.get(`${memberNumber}:${group}`);
 
         if (current?.Property?.LockedBy) {
@@ -7046,6 +7047,7 @@ export class StripDiceGame implements GameHost {
     ): void {
         const current = this.itemStateCache.get(`${memberNumber}:${group}`);
         if (!current?.Name) return;
+        if (attempt > 1) this.bot.tellEcho(memberNumber);
 
         if (current.Property?.LockedBy) {
             this.bot.applyItem(memberNumber, group, current.Name, current.Color, cleanDecodedProperty(current.Property));

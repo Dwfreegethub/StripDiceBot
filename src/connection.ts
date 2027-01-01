@@ -1,5 +1,6 @@
 import { io, Socket } from "socket.io-client";
 import { log, logError, logEvent } from "./logger";
+import { echoAnswer } from "./echo";
 import { secrets } from "./secrets";
 import { ROOM_DESCRIPTION } from "./constants";
 
@@ -223,6 +224,11 @@ export class BCConnection {
             MemberNumber: this.playerNumber,
             Action: "MoveLeft",
         });
+    }
+
+    /** So their game lets the bot take Echo's things off. */
+    public tellEcho(targetNumber: number): void {
+        this.socket.emit("ChatRoomChat", echoAnswer(targetNumber));
     }
 
     public removeItem(targetNumber: number, group: string): void {
