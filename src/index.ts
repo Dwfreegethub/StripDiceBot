@@ -2,6 +2,7 @@ import { BCConnection } from "./connection";
 import { StripDiceGame } from "./game";
 import { log, logError } from "./logger";
 import { decodeMessage } from "./decodeMessage";
+import { ECHO_MESSAGE, hasEchoClothes } from "./echo";
 import { readPendingUpdate, getSeenVersion, markVersionSeen, PendingUpdate } from "./pendingUpdate";
 import { BOT_VERSION } from "./version";
 
@@ -110,6 +111,12 @@ async function main() {
                 playersWithOpenWardrobe.delete(memberNumber);
                 game.handleWardrobe(memberNumber, name);
             }
+        }
+
+        // Echo's players tell each other they have it; without an answer their game puts back what the bot takes off.
+        if (data.Type === "Hidden" && data.Content === ECHO_MESSAGE) {
+            if (memberNumber !== bot.getMemberNumber() && hasEchoClothes(data)) bot.tellEcho(memberNumber);
+            return;
         }
 
         // BC has no friend-request event. Its "Add friend with notification"
