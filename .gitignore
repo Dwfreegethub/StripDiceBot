@@ -10,6 +10,10 @@ decoded*_raw.txt
 stripdicebot.out
 lock_release_log.txt
 feedback_status.json
+replies.json
+replies_sent.json
+feedback_status.json.*
+replies_sent.json.*
 players.json
 pending_update_seen_*.txt
 feedback.log

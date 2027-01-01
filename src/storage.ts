@@ -10,7 +10,7 @@ import * as fs from "fs";
 import * as path from "path";
 import { log } from "./logger";
 import {
-    ChangelogEntry, FeedbackStatusEntry, GameLogEntry, ItemSettingsLibrary, OutfitSuggestion,
+    ChangelogEntry, GameLogEntry, ItemSettingsLibrary, OutfitSuggestion,
     PlayerRecord, RegisteredPlayer, SavedSettings, SoloRecordsData,
 } from "./types";
 import { CHANGELOG_MAX_ENTRIES, GAME_LOG_RETENTION_MS } from "./constants";
@@ -28,13 +28,12 @@ export interface GameCounts {
 }
 
 export class BotStorage {
-    private readonly baseDir = path.join(__dirname, "..");
+    readonly baseDir = path.join(__dirname, "..");
     private readonly soloRecordsPath = path.join(this.baseDir, "solo_records.json");
     private readonly gameLogPath = path.join(this.baseDir, "game_log.json");
     private readonly botStatePath = path.join(this.baseDir, "bot_state.json");
     private readonly gameCountsPath = path.join(this.baseDir, "game_counts.json");
     private readonly playerRecordsPath = path.join(this.baseDir, "players.json");
-    private readonly feedbackStatusPath = path.join(this.baseDir, "feedback_status.json");
     private readonly feedbackLogPath = path.join(this.baseDir, "feedback.log");
     private readonly outfitSuggestionsPath = path.join(this.baseDir, "outfit_suggestions.json");
     private readonly itemSettingsPath = path.join(this.baseDir, "item_settings.json");
@@ -252,32 +251,7 @@ export class BotStorage {
         }
     }
 
-    // ---- feedback --------------------------------------------------------
-
-    loadFeedbackStatus(): Record<string, FeedbackStatusEntry> {
-        try {
-            const raw = fs.readFileSync(this.feedbackStatusPath, "utf8");
-            return JSON.parse(raw);
-        } catch {
-            return {};
-        }
-    }
-
-    saveFeedbackStatus(status: Record<string, FeedbackStatusEntry>): void {
-        try {
-            fs.writeFileSync(this.feedbackStatusPath, JSON.stringify(status, null, 2), "utf8");
-        } catch (err) {
-            log("ERROR: Failed to write feedback_status.json: " + err);
-        }
-    }
-
-    appendFeedbackLog(line: string): void {
-        try {
-            fs.appendFileSync(this.feedbackLogPath, line, "utf8");
-        } catch (err) {
-            log("ERROR: Failed to write feedback.log: " + err);
-        }
-    }
+    // ---- feedback (its own files are in feedback.ts, the same in every bot) ----
 
     // Reads feedback.log and returns the set of member numbers that have
     // submitted feedback, e.g. lines like "... Missy (#208543): ...".
