@@ -171,31 +171,6 @@ export interface PendingLockApplyCheck {
 }
 
 // ============================================================
-// FEEDBACK STATUS TRACKING
-// ============================================================
-export type FeedbackItemStatus = "pending" | "reviewing" | "testing" | "researching" | "implemented" | "declined" | "partly_implemented" | "thanks" | "closed";
-
-export interface FeedbackItem {
-    timestamp: string;
-    text: string;
-    status: FeedbackItemStatus;
-    // Resolved statuses (implemented/declined/partly_implemented) are only
-    // whispered to the submitter once; this flag is set after that whisper
-    // so the entry isn't repeated on later joins. Pending entries are never
-    // marked shown.
-    statusShown?: boolean;
-}
-
-export interface FeedbackStatusEntry {
-    name: string;
-    items: FeedbackItem[];
-    // ISO timestamp of the last time this player was sent the bundled
-    // "we're reviewing it" ack. A new ack is only sent if a reviewing/pending/
-    // researching/testing item with a newer timestamp arrives.
-    reviewingAckDate?: string;
-}
-
-// ============================================================
 // PLAYER TRACKING
 // ============================================================
 export interface PlayerRecord {

@@ -12,7 +12,7 @@ panel in `D:\Games\BC-Bot\panel`.
 | `src/connection.ts` | `BCConnection` — socket.io connection, room/emit primitives |
 | `src/game.ts` | `StripDiceGame` — multiplayer/team game engine, command table, turn flow, bondage, end-game locks |
 | `src/soloGame.ts` | `SoloGameManager` — solo race/survive games, records, `!scores` |
-| `src/feedback.ts` | `FeedbackManager` — `!feedback`, admin proxy flow, status tracking/notifications |
+| `src/feedback.ts` | `Feedback` — `!feedback`, statuses, `replies.json` (replies read while the bot runs). **The same file in every bot**: change `BC-Bot/shared/feedback.ts` and run `node sync.js copy` there, never this copy |
 | `src/matchmaking.ts` | `MatchmakingManager` — `!bd register` pool, `!looking` beeps, strike system, reply relay |
 | `src/tournament.ts` | `TournamentManager` — setup interview, registration, rounds, punishment/serving, `!claim` |
 | `src/tournamentLogic.ts` | Pure bracket maths — pairing, match resolution, elimination. No I/O, no clock, no BC |

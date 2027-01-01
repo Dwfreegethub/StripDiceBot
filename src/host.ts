@@ -11,13 +11,13 @@
 // ============================================================
 import { BCConnection } from "./connection";
 import { BotStorage } from "./storage";
-import { FeedbackManager } from "./feedback";
+import { Feedback } from "./feedback";
 import { BondageItem, BondageOutfit, PendingLockApplyCheck, TournamentGameContext } from "./types";
 
 export interface GameHost {
     readonly bot: BCConnection;
     readonly storage: BotStorage;
-    readonly feedback: FeedbackManager;
+    readonly feedback: Feedback;
 
     // Lock-apply verification registry shared by end-game and solo penalty
     // locks: onSyncSingle() resolves entries when BC rejects an item update
@@ -36,11 +36,6 @@ export interface GameHost {
     isAdmin(memberNumber: number): boolean;
     // Like isAdmin, but whispers a rejection to non-admins.
     requireAdmin(memberNumber: number): boolean;
-
-    // Whispers every admin currently in the room, skipping `except`. Used to
-    // surface things an admin would want to see as they happen (new feedback)
-    // rather than only when they go looking for it.
-    notifyAdminsInRoom(text: string, except?: number): void;
 
     // Resolves (auto-detecting from BC's Pronouns appearance item on first
     // use, sticky afterward, overridable via !clothes) which clothing list
@@ -62,9 +57,6 @@ export interface GameHost {
     getPlayerName(memberNumber: number): string;
     // Exact-then-prefix name match against current room members.
     matchRoomMemberByName(query: string): { memberNumber: number; name: string } | undefined;
-
-    // Sets the feedbackGiven flag on a player's persistent record.
-    markFeedbackGiven(memberNumber: number): void;
 
     // The outfit this member last declared, in any mode. Shared with the
     // multiplayer game's "same outfit as last time?" memory, so a declaration
